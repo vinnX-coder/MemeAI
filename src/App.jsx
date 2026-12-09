@@ -11,7 +11,7 @@ import {
   TrendingUp, Wallet, Zap, ExternalLink
 } from 'lucide-react';
 
-const APP_VERSION = '0.2.4';
+const APP_VERSION = '0.2.5';
 const STARTING_CAPITAL = 100;
 
 const navGroups = [
