@@ -5,6 +5,8 @@ const MAX_DEXSCREENER_BATCHES = 16;
 
 let cachedResult = null;
 let lastAttemptAt = 0;
+const ohlcvCache = new Map();
+const OHLCV_CACHE_TTL_MS = 45_000;
 
 const NETWORK_NAMES = {
   solana: 'Solana',
@@ -336,6 +338,93 @@ async function fetchJson(url, provider = 'GeckoTerminal') {
   return response.json();
 }
 
+
+const OHLCV_INTERVALS = {
+  '5m': { timeframe: 'minute', aggregate: 5 },
+  '15m': { timeframe: 'minute', aggregate: 15 },
+  '1h': { timeframe: 'hour', aggregate: 1 },
+  '4h': { timeframe: 'hour', aggregate: 4 },
+  '1d': { timeframe: 'day', aggregate: 1 }
+};
+
+function mapOhlcvRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => {
+    if (!Array.isArray(row) || row.length < 6) return null;
+    const [time, open, high, low, close, volume] = row.map(Number);
+    if (![time, open, high, low, close, volume].every(Number.isFinite)) return null;
+    if (time <= 0 || open <= 0 || high <= 0 || low <= 0 || close <= 0) return null;
+    if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) return null;
+    return { time, open, high, low, close, volume: Math.max(0, volume) };
+  }).filter(Boolean).sort((a, b) => a.time - b.time);
+}
+
+async function fetchPoolOhlcv(input = {}) {
+  const networkId = canonicalNetworkId(String(input.networkId || '').trim());
+  const poolAddress = String(input.poolAddress || '').trim();
+  const tokenAddress = String(input.tokenAddress || '').trim();
+  const interval = String(input.interval || '5m');
+  const intervalSpec = OHLCV_INTERVALS[interval];
+
+  if (!networkId || !Object.prototype.hasOwnProperty.call(NETWORK_NAMES, networkId)) {
+    throw new Error('This token network is not currently supported by the GeckoTerminal chart feed.');
+  }
+  if (!poolAddress || poolAddress.length > 180 || !tokenAddress || tokenAddress.length > 180) {
+    throw new Error('A valid pool address and token address are required for chart history.');
+  }
+  if (!intervalSpec) throw new Error('Unsupported chart interval. Choose 5m, 15m, 1h, 4h or 1d.');
+
+  const cacheKey = [networkId, poolAddress, tokenAddress, interval].join(':');
+  const cached = ohlcvCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < OHLCV_CACHE_TTL_MS) {
+    return { ...cached.result, cached: true };
+  }
+
+  const requestPoolCandles = async (candidatePoolAddress) => {
+    const url = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+      '/pools/' + encodeURIComponent(candidatePoolAddress) + '/ohlcv/' + intervalSpec.timeframe +
+      '?aggregate=' + intervalSpec.aggregate + '&limit=120&currency=usd&token=' +
+      encodeURIComponent(tokenAddress) + '&include_empty_intervals=false';
+    const payload = await fetchJson(url, 'GeckoTerminal chart');
+    const rows = payload?.data?.attributes?.ohlcv_list;
+    const candles = mapOhlcvRows(rows);
+    if (candles.length < 2) throw new Error('GeckoTerminal has not indexed enough candle history for this pool and interval yet.');
+    return candles;
+  };
+
+  let resolvedPoolAddress = poolAddress;
+  let candles;
+  let usedFallbackPool = false;
+  try {
+    candles = await requestPoolCandles(poolAddress);
+  } catch (primaryError) {
+    try {
+      const poolsUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+        '/tokens/' + encodeURIComponent(tokenAddress) + '/pools?page=1&include=base_token,quote_token,dex';
+      const poolPayload = await fetchJson(poolsUrl, 'GeckoTerminal token-pools lookup');
+      const target = normalizeAddress(tokenAddress, networkId);
+      const candidates = mapGeckoPools(poolPayload, 'Chart pool discovery')
+        .filter((token) => normalizeAddress(token.address, networkId) === target && token.poolAddress && token.poolAddress !== poolAddress)
+        .sort((a, b) => b.liquidity - a.liquidity);
+      if (!candidates.length) throw primaryError;
+      resolvedPoolAddress = candidates[0].poolAddress;
+      candles = await requestPoolCandles(resolvedPoolAddress);
+      usedFallbackPool = true;
+    } catch (fallbackError) {
+      throw new Error(primaryError?.message || fallbackError?.message || 'Candlestick history is unavailable for this token.');
+    }
+  }
+
+  const fetchedAt = Date.now();
+  const result = {
+    ok: true, networkId, requestedPoolAddress: poolAddress, resolvedPoolAddress,
+    tokenAddress, interval, provider: 'GeckoTerminal', usedFallbackPool,
+    candles, fetchedAt, fetchedAtIso: new Date(fetchedAt).toISOString(), cached: false
+  };
+  ohlcvCache.set(cacheKey, { fetchedAt, result });
+  return result;
+}
+
 async function fetchDexScreenerUniverse(now) {
   const discoveryEndpoints = [
     { url: `${DEXSCREENER_API_BASE}/token-profiles/latest/v1`, source: 'Latest token profile' },
@@ -548,6 +637,8 @@ async function fetchMemeMarkets(heldPositions = []) {
 const fetchPumpSwapMarkets = fetchMemeMarkets;
 
 module.exports = {
+  fetchPoolOhlcv,
+  mapOhlcvRows,
   fetchMemeMarkets,
   fetchPumpSwapMarkets,
   mapGeckoPools,
