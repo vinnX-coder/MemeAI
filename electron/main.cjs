@@ -2,7 +2,7 @@ const { app, BrowserWindow, shell, ipcMain, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { autoUpdater } = require('electron-updater');
-const { fetchPumpSwapMarkets } = require('./market-feed.cjs');
+const { fetchPumpSwapMarkets, fetchPoolOhlcv } = require('./market-feed.cjs');
 const { createAiBrain } = require('./ai-brain.cjs');
 
 let aiBrain;
@@ -131,6 +131,20 @@ ipcMain.handle('memeai:fetch-market-tokens', async (_event, heldPositions = []) 
   } catch (error) {
     console.error('MemeAI market data request failed:', error);
     return { ok: false, message: error.message || 'Could not load live cross-chain meme-market data.' };
+  }
+});
+
+ipcMain.handle('memeai:fetch-pool-ohlcv', async (_event, input = {}) => {
+  try {
+    return await fetchPoolOhlcv({
+      networkId: String(input?.networkId || ''),
+      poolAddress: String(input?.poolAddress || ''),
+      tokenAddress: String(input?.tokenAddress || ''),
+      interval: String(input?.interval || '5m')
+    });
+  } catch (error) {
+    console.error('MemeAI chart history request failed:', error);
+    return { ok: false, message: error?.message || 'Could not load token candle history.' };
   }
 });
 
