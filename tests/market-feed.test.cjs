@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mapPumpSwapPools, filterPumpSwapNewPools, fetchHeldPoolSnapshots, fetchMemeMarkets, mapGeckoPools, extractProfileRows, mapDexScreenerPair, classifyMemeCandidate } = require('../electron/market-feed.cjs');
+const { mapPumpSwapPools, filterPumpSwapNewPools, fetchHeldPoolSnapshots, fetchMemeMarkets, fetchPoolOhlcv, mapGeckoPools, extractProfileRows, mapDexScreenerPair, classifyMemeCandidate } = require('../electron/market-feed.cjs');
 
 const tokenMint = 'TokenMint1111111111111111111111111111111111';
 const poolAddress = 'PoolAddress11111111111111111111111111111111';
@@ -193,5 +193,79 @@ test('builds a combined multi-chain discovery universe from GeckoTerminal and De
     assert.ok(result.coverage.memeCandidates >= 1);
   } finally {
     global.fetch = previousFetch;
+  }
+});
+
+
+test('keeps the last good candles during GeckoTerminal 429 and does not run fallback lookups', async () => {
+  const previousFetch = global.fetch;
+  const previousNow = Date.now;
+  const startedAt = previousNow();
+  let successfulFetches = 0;
+  let rateLimitedFetches = 0;
+  const poolPayload = samplePoolPayload();
+  const candlePayload = {
+    data: {
+      attributes: {
+        ohlcv_list: [
+          [startedAt / 1000 - 600, 0.0004, 0.0005, 0.0003, 0.00045, 1200],
+          [startedAt / 1000 - 300, 0.00045, 0.00055, 0.0004, 0.0005, 1800]
+        ]
+      }
+    }
+  };
+
+  global.fetch = async (url) => {
+    const value = String(url);
+    successfulFetches += 1;
+    if (value.includes(`/pools/${poolAddress}?`)) {
+      return new Response(JSON.stringify({ data: poolPayload.data[0], included: poolPayload.included }), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (value.includes('/ohlcv/minute')) {
+      return new Response(JSON.stringify(candlePayload), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+    throw new Error(`Unexpected chart endpoint: ${value}`);
+  };
+
+  try {
+    const input = { networkId: 'solana', poolAddress, tokenAddress: tokenMint, interval: '5m' };
+    const first = await fetchPoolOhlcv(input);
+    assert.equal(first.ok, true);
+    assert.equal(first.candles.length, 2);
+    assert.equal(first.stale, false);
+
+    const cached = await fetchPoolOhlcv(input);
+    assert.equal(cached.cached, true);
+    assert.equal(successfulFetches, 2);
+
+    Date.now = () => startedAt + 76_000;
+    global.fetch = async (url) => {
+      rateLimitedFetches += 1;
+      assert.match(String(url), new RegExp(`/pools/${poolAddress}\\?`));
+      return new Response('rate limited', {
+        status: 429,
+        headers: { 'retry-after': '120' }
+      });
+    };
+
+    const stale = await fetchPoolOhlcv(input);
+    assert.equal(stale.ok, true);
+    assert.equal(stale.stale, true);
+    assert.equal(stale.cached, true);
+    assert.deepEqual(stale.candles, first.candles);
+    assert.match(stale.warning, /last successfully loaded candles/i);
+    assert.equal(rateLimitedFetches, 1);
+
+    const duringCooldown = await fetchPoolOhlcv(input);
+    assert.equal(duringCooldown.stale, true);
+    assert.deepEqual(duringCooldown.candles, first.candles);
+    assert.equal(rateLimitedFetches, 1);
+  } finally {
+    global.fetch = previousFetch;
+    Date.now = previousNow;
   }
 });
