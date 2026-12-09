@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import MarketChart from './MarketChart.jsx';
 import { answerFromKnowledge, KNOWLEDGE_REVIEWED_ON, knowledgeSources } from './cryptoKnowledge.js';
 import { RISK_PROFILES, scoreMarket, calculatePositionSize, evaluatePositionExit, evaluateAiSellGate } from './tradingStrategy.mjs';
 import {
@@ -10,7 +11,7 @@ import {
   TrendingUp, Wallet, Zap, ExternalLink
 } from 'lucide-react';
 
-const APP_VERSION = '0.2.2';
+const APP_VERSION = '0.2.3';
 const STARTING_CAPITAL = 100;
 
 const navGroups = [
@@ -675,6 +676,7 @@ function ScannerPage({ tokens, marketState, isRefreshing, onRefresh, selectedTok
         </> : <div className="empty-market-detail"><Database size={26}/><b>No token selected</b><span>When live markets load, select a row to inspect it here.</span></div>}
       </aside>
     </div>
+    {selected && <MarketChart token={selected} />}
   </>;
 }
 
