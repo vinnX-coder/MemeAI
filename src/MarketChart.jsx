@@ -136,7 +136,7 @@ export default function MarketChart({ token }) {
           throw new Error(result?.message || 'The chart provider returned too little candle history.');
         }
         setChart({
-          status: 'live',
+          status: result.stale ? 'stale' : 'live',
           candles: result.candles,
           message: result.usedFallbackPool ? 'Chart loaded from the most liquid indexed pool for this token.' : 'Pool OHLCV data from GeckoTerminal.',
           updatedAt: result.fetchedAtIso || new Date().toISOString(),
@@ -155,7 +155,7 @@ export default function MarketChart({ token }) {
       }
     };
     load(false);
-    const timer = window.setInterval(() => load(true), 65_000);
+    const timer = window.setInterval(() => load(true), 90_000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -174,7 +174,7 @@ export default function MarketChart({ token }) {
     try {
       const result = await window.memeaiDesktop.fetchPoolOhlcv({ networkId: token.networkId, poolAddress: token.poolAddress, tokenAddress: token.address, interval });
       if (!result?.ok || !Array.isArray(result.candles)) throw new Error(result?.message || 'Could not refresh chart candles.');
-      setChart({ status: 'live', candles: result.candles, message: 'Pool OHLCV data from GeckoTerminal.', updatedAt: result.fetchedAtIso || new Date().toISOString(), cached: Boolean(result.cached) });
+      setChart({ status: result.stale ? 'stale' : 'live', candles: result.candles, message: result.warning || 'Pool OHLCV data from GeckoTerminal.', updatedAt: result.fetchedAtIso || new Date().toISOString(), cached: Boolean(result.cached) });
     } catch (error) {
       setChart((previous) => ({ ...previous, status: previous.candles?.length ? 'stale' : 'error', message: error.message || 'Could not refresh chart candles.' }));
     } finally {
@@ -214,7 +214,7 @@ export default function MarketChart({ token }) {
       <div className="market-chart-legend">
         <span><i className="candle-up-dot"/> Bullish candle</span>
         <span><i className="candle-down-dot"/> Bearish candle</span>
-        <span className="chart-provider-note">{chart.cached ? 'Cached provider response' : chart.message}</span>
+        <span className="chart-provider-note">{chart.status === 'stale' ? chart.message : chart.cached ? 'Cached provider response' : chart.message}</span>
       </div>
       <CandleChart candles={candles} interval={interval}/>
     </> : <div className="market-chart-empty">
