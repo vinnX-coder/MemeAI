@@ -524,3 +524,46 @@ h1, h2, h3, p { margin-top: 0; }
 
 .update-channel-label { margin: 1px 0 8px; color: #9993a8; font-size: 12.5px; }
 .update-channel-label b { color: #d3c4ef; font-weight: 600; }
+
+
+/* v0.2.3 live OHLCV market chart */
+.market-chart-panel { margin-top: 14px; padding: 18px 20px 14px; overflow: hidden; }
+.market-chart-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.market-chart-heading h2 { margin: 4px 0 3px; color: #eeeaf5; font: 700 20px 'Manrope', sans-serif; }
+.market-chart-heading > div:first-child > span { color: #85818f; font-size: 13px; }
+.market-chart-price-block { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+.market-chart-price-block b { color: #f0ebf9; font: 700 21px 'DM Mono', monospace; }
+.market-chart-price-block > span { font: 600 12px 'DM Mono', monospace; }
+.market-chart-price-block small { color: #77727f; font: 12px 'DM Sans', sans-serif; }
+.market-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.chart-intervals { display: flex; align-items: center; gap: 5px; }
+.chart-intervals button { min-width: 43px; padding: 7px 10px; color: #8e8998; border: 1px solid transparent; border-radius: 6px; background: transparent; font: 600 12px 'DM Mono', monospace; cursor: pointer; }
+.chart-intervals button:hover { color: #ded5f2; background: rgba(167,139,250,.07); }
+.chart-intervals button.active { color: #e5dcff; border-color: rgba(167,139,250,.28); background: rgba(167,139,250,.13); }
+.market-chart-meta { display: flex; align-items: center; gap: 9px; color: #77727f; font: 11px 'DM Mono', monospace; }
+.chart-live-dot, .chart-muted-dot { width: 7px; height: 7px; display: inline-block; flex: 0 0 auto; border-radius: 50%; background: #38c99a; box-shadow: 0 0 10px rgba(56,201,154,.4); }
+.chart-muted-dot { background: #e5b66e; box-shadow: none; }
+.market-chart-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 11px 2px 2px; color: #8e8998; font-size: 11.5px; }
+.market-chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.market-chart-legend i { width: 8px; height: 8px; display: inline-block; border-radius: 2px; }
+.candle-up-dot { background: #38c99a; }
+.candle-down-dot { background: #f1768d; }
+.market-chart-legend .chart-provider-note { margin-left: auto; color: #77727f; }
+.ohlcv-chart-wrap { width: 100%; min-height: 255px; margin-top: 3px; overflow: hidden; }
+.ohlcv-chart { display: block; width: 100%; height: 315px; overflow: visible; }
+.ohlcv-axis-label { fill: #77727f; font: 11px 'DM Mono', monospace; }
+.ohlcv-last-label { fill: #e9ddff; font: 600 10px 'DM Mono', monospace; }
+.ohlcv-volume-label { fill: #706a7d; font: 10px 'DM Mono', monospace; letter-spacing: .8px; }
+.market-chart-empty { min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #a78bfa; text-align: center; }
+.market-chart-empty b { color: #ded8eb; font-size: 14px; }
+.market-chart-empty span { max-width: 540px; color: #85808e; font-size: 12.5px; line-height: 1.5; }
+.market-chart-empty a { color: #c4b5fd; font-size: 12px; }
+.market-chart-disclaimer { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.05); color: #706b79; font-size: 11.5px; line-height: 1.5; }
+@media (max-width: 760px) {
+  .market-chart-heading { flex-direction: column; }
+  .market-chart-price-block { align-items: flex-start; }
+  .market-chart-toolbar { align-items: flex-start; flex-direction: column; }
+  .market-chart-meta { width: 100%; justify-content: space-between; }
+  .market-chart-legend .chart-provider-note { width: 100%; margin-left: 0; }
+  .ohlcv-chart { height: 245px; }
+}
