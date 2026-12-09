@@ -381,10 +381,27 @@ async function fetchPoolOhlcv(input = {}) {
   }
 
   const requestPoolCandles = async (candidatePoolAddress) => {
+    const poolUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+      '/pools/' + encodeURIComponent(candidatePoolAddress) + '?include=base_token,quote_token';
+    const poolPayload = await fetchJson(poolUrl, 'GeckoTerminal pool lookup');
+    const pool = poolPayload?.data;
+    const included = new Map((Array.isArray(poolPayload?.included) ? poolPayload.included : []).map((item) => [item.id, item]));
+    const baseId = pool?.relationships?.base_token?.data?.id;
+    const quoteId = pool?.relationships?.quote_token?.data?.id;
+    const baseAddress = getAddress(included.get(baseId));
+    const quoteAddress = getAddress(included.get(quoteId));
+    const target = normalizeAddress(tokenAddress, networkId);
+    const tokenSide = normalizeAddress(baseAddress, networkId) === target
+      ? 'base'
+      : normalizeAddress(quoteAddress, networkId) === target
+        ? 'quote'
+        : null;
+    if (!tokenSide) throw new Error('The selected token is not one of the assets in this indexed pool.');
+
     const url = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
       '/pools/' + encodeURIComponent(candidatePoolAddress) + '/ohlcv/' + intervalSpec.timeframe +
       '?aggregate=' + intervalSpec.aggregate + '&limit=120&currency=usd&token=' +
-      encodeURIComponent(tokenAddress) + '&include_empty_intervals=false';
+      tokenSide + '&include_empty_intervals=false';
     const payload = await fetchJson(url, 'GeckoTerminal chart');
     const rows = payload?.data?.attributes?.ohlcv_list;
     const candles = mapOhlcvRows(rows);
