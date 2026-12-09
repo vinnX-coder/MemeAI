@@ -660,6 +660,7 @@ function ScannerPage({ tokens, marketState, isRefreshing, onRefresh, selectedTok
     <div className="scanner-layout">
       <section className="panel scanner-main-panel">
         <div className="scanner-toolbar"><div className="search-field"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, ticker or mint address…"/></div><select value={chainFilter} onChange={(event) => setChainFilter(event.target.value)}><option>All chains</option>{chains.map((chain) => <option key={chain}>{chain}</option>)}</select><select value={memeFilter} onChange={(event) => setMemeFilter(event.target.value)}><option>All discovered</option><option>Meme candidates</option><option>Other tokens</option></select><select value={signalFilter} onChange={(event) => setSignalFilter(event.target.value)}><option>All signals</option><option>Active market</option><option>Limited activity</option><option>Thin liquidity</option></select><button className="icon-button subtle" onClick={() => { setQuery(''); setSignalFilter('All signals'); setChainFilter('All chains'); setMemeFilter('All discovered'); }} title="Clear filters"><Filter size={16}/></button></div>
+        {selected && <MarketChart token={selected} />}
         <TokenTable tokens={filtered} onSelect={onSelect}/>
         {!filtered.length && <div className="empty-state">{tokens.length ? 'No discovered markets match those filters.' : 'No fictional fallback tokens are shown. Refresh the live feed or try again later.'}</div>}
       </section>
@@ -676,7 +677,6 @@ function ScannerPage({ tokens, marketState, isRefreshing, onRefresh, selectedTok
         </> : <div className="empty-market-detail"><Database size={26}/><b>No token selected</b><span>When live markets load, select a row to inspect it here.</span></div>}
       </aside>
     </div>
-    {selected && <MarketChart token={selected} />}
   </>;
 }
 
