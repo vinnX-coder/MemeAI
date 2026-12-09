@@ -138,7 +138,7 @@ export default function MarketChart({ token }) {
         setChart({
           status: result.stale ? 'stale' : 'live',
           candles: result.candles,
-          message: result.usedFallbackPool ? 'Chart loaded from the most liquid indexed pool for this token.' : 'Pool OHLCV data from GeckoTerminal.',
+          message: result.warning || (result.usedFallbackPool ? 'Chart loaded from the most liquid indexed pool for this token.' : 'Pool OHLCV data from GeckoTerminal.'),
           updatedAt: result.fetchedAtIso || new Date().toISOString(),
           cached: Boolean(result.cached)
         });
