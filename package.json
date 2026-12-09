@@ -1,6 +1,6 @@
 {
   "name": "memeai-desktop",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "MemeAI desktop prototype with cross-chain DEX discovery, adaptive paper trading and optional OpenAI brain",
   "main": "electron/main.cjs",
