@@ -6,7 +6,10 @@ const MAX_DEXSCREENER_BATCHES = 16;
 let cachedResult = null;
 let lastAttemptAt = 0;
 const ohlcvCache = new Map();
-const OHLCV_CACHE_TTL_MS = 45_000;
+const OHLCV_CACHE_TTL_MS = 75_000;
+const OHLCV_STALE_TTL_MS = 15 * 60_000;
+let geckoRateLimitedUntil = 0;
+const ohlcvInflight = new Map();
 
 const NETWORK_NAMES = {
   solana: 'Solana',
@@ -325,15 +328,29 @@ async function fetchJson(url, provider = 'GeckoTerminal') {
     method: 'GET',
     headers: {
       Accept: 'application/json;version=20230203',
-      'User-Agent': 'MemeAI-Desktop/0.1.9'
+      'User-Agent': 'MemeAI-Desktop/0.2.4'
     },
     signal: AbortSignal.timeout(15_000)
   });
   if (!response.ok) {
-    const detail = response.status === 429
-      ? `${provider} rate-limited the request.`
-      : `${provider} returned HTTP ${response.status}.`;
-    throw new Error(detail);
+    if (response.status === 429 && provider.includes('GeckoTerminal')) {
+      const retryAfter = response.headers?.get?.('retry-after');
+      const retryAfterSeconds = Number(retryAfter);
+      const retryAfterDate = Date.parse(retryAfter);
+      const retryAfterMs = retryAfter && Number.isFinite(retryAfterSeconds)
+        ? Math.max(1_000, retryAfterSeconds * 1_000)
+        : retryAfter && Number.isFinite(retryAfterDate)
+          ? Math.max(1_000, retryAfterDate - Date.now())
+          : 60_000;
+      geckoRateLimitedUntil = Math.max(geckoRateLimitedUntil, Date.now() + retryAfterMs);
+      const error = new Error(`${provider} rate-limited the request. Retry in about ${Math.ceil(retryAfterMs / 1_000)} seconds.`);
+      error.status = 429;
+      error.retryAfterMs = retryAfterMs;
+      throw error;
+    }
+    const error = new Error(`${provider} returned HTTP ${response.status}.`);
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
@@ -376,72 +393,115 @@ async function fetchPoolOhlcv(input = {}) {
 
   const cacheKey = [networkId, poolAddress, tokenAddress, interval].join(':');
   const cached = ohlcvCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < OHLCV_CACHE_TTL_MS) {
-    return { ...cached.result, cached: true };
+  const now = Date.now();
+  if (cached && now - cached.fetchedAt < OHLCV_CACHE_TTL_MS) {
+    return { ...cached.result, cached: true, stale: false };
   }
 
-  const requestPoolCandles = async (candidatePoolAddress) => {
-    const poolUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
-      '/pools/' + encodeURIComponent(candidatePoolAddress) + '?include=base_token,quote_token';
-    const poolPayload = await fetchJson(poolUrl, 'GeckoTerminal pool lookup');
-    const pool = poolPayload?.data;
-    const included = new Map((Array.isArray(poolPayload?.included) ? poolPayload.included : []).map((item) => [item.id, item]));
-    const baseId = pool?.relationships?.base_token?.data?.id;
-    const quoteId = pool?.relationships?.quote_token?.data?.id;
-    const baseAddress = getAddress(included.get(baseId));
-    const quoteAddress = getAddress(included.get(quoteId));
-    const target = normalizeAddress(tokenAddress, networkId);
-    const tokenSide = normalizeAddress(baseAddress, networkId) === target
-      ? 'base'
-      : normalizeAddress(quoteAddress, networkId) === target
-        ? 'quote'
-        : null;
-    if (!tokenSide) throw new Error('The selected token is not one of the assets in this indexed pool.');
+  const inFlight = ohlcvInflight.get(cacheKey);
+  if (inFlight) return inFlight;
 
-    const url = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
-      '/pools/' + encodeURIComponent(candidatePoolAddress) + '/ohlcv/' + intervalSpec.timeframe +
-      '?aggregate=' + intervalSpec.aggregate + '&limit=120&currency=usd&token=' +
-      tokenSide + '&include_empty_intervals=false';
-    const payload = await fetchJson(url, 'GeckoTerminal chart');
-    const rows = payload?.data?.attributes?.ohlcv_list;
-    const candles = mapOhlcvRows(rows);
-    if (candles.length < 2) throw new Error('GeckoTerminal has not indexed enough candle history for this pool and interval yet.');
-    return candles;
+  const staleCachedResult = (reason) => {
+    if (!cached || Date.now() - cached.fetchedAt > OHLCV_STALE_TTL_MS) return null;
+    return {
+      ...cached.result,
+      cached: true,
+      stale: true,
+      warning: `${reason} Showing the last successfully loaded candles.`
+    };
   };
 
-  let resolvedPoolAddress = poolAddress;
-  let candles;
-  let usedFallbackPool = false;
-  try {
-    candles = await requestPoolCandles(poolAddress);
-  } catch (primaryError) {
-    try {
-      const poolsUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
-        '/tokens/' + encodeURIComponent(tokenAddress) + '/pools?page=1&include=base_token,quote_token,dex';
-      const poolPayload = await fetchJson(poolsUrl, 'GeckoTerminal token-pools lookup');
-      const target = normalizeAddress(tokenAddress, networkId);
-      const candidates = mapGeckoPools(poolPayload, 'Chart pool discovery')
-        .filter((token) => normalizeAddress(token.address, networkId) === target && token.poolAddress && token.poolAddress !== poolAddress)
-        .sort((a, b) => b.liquidity - a.liquidity);
-      if (!candidates.length) throw primaryError;
-      resolvedPoolAddress = candidates[0].poolAddress;
-      candles = await requestPoolCandles(resolvedPoolAddress);
-      usedFallbackPool = true;
-    } catch (fallbackError) {
-      throw new Error(primaryError?.message || fallbackError?.message || 'Candlestick history is unavailable for this token.');
+  const request = (async () => {
+    if (Date.now() < geckoRateLimitedUntil) {
+      const waitMs = geckoRateLimitedUntil - Date.now();
+      const message = `GeckoTerminal is rate-limiting chart requests. Retry in about ${Math.ceil(waitMs / 1_000)} seconds.`;
+      const stale = staleCachedResult(message);
+      if (stale) return stale;
+      const error = new Error(message);
+      error.status = 429;
+      error.retryAfterMs = waitMs;
+      throw error;
     }
+
+    const requestPoolCandles = async (candidatePoolAddress) => {
+      const poolUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+        '/pools/' + encodeURIComponent(candidatePoolAddress) + '?include=base_token,quote_token';
+      const poolPayload = await fetchJson(poolUrl, 'GeckoTerminal pool lookup');
+      const pool = poolPayload?.data;
+      const included = new Map((Array.isArray(poolPayload?.included) ? poolPayload.included : []).map((item) => [item.id, item]));
+      const baseId = pool?.relationships?.base_token?.data?.id;
+      const quoteId = pool?.relationships?.quote_token?.data?.id;
+      const baseAddress = getAddress(included.get(baseId));
+      const quoteAddress = getAddress(included.get(quoteId));
+      const target = normalizeAddress(tokenAddress, networkId);
+      const tokenSide = normalizeAddress(baseAddress, networkId) === target
+        ? 'base'
+        : normalizeAddress(quoteAddress, networkId) === target
+          ? 'quote'
+          : null;
+      if (!tokenSide) throw new Error('The selected token is not one of the assets in this indexed pool.');
+
+      const url = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+        '/pools/' + encodeURIComponent(candidatePoolAddress) + '/ohlcv/' + intervalSpec.timeframe +
+        '?aggregate=' + intervalSpec.aggregate + '&limit=120&currency=usd&token=' +
+        tokenSide + '&include_empty_intervals=false';
+      const payload = await fetchJson(url, 'GeckoTerminal chart');
+      const rows = payload?.data?.attributes?.ohlcv_list;
+      const candles = mapOhlcvRows(rows);
+      if (candles.length < 2) throw new Error('GeckoTerminal has not indexed enough candle history for this pool and interval yet.');
+      return candles;
+    };
+
+    let resolvedPoolAddress = poolAddress;
+    let candles;
+    let usedFallbackPool = false;
+    try {
+      candles = await requestPoolCandles(poolAddress);
+    } catch (primaryError) {
+      // A 429 is a provider-wide cooldown signal. Do not worsen it with another lookup.
+      if (primaryError?.status === 429 || Date.now() < geckoRateLimitedUntil) {
+        const stale = staleCachedResult(primaryError.message);
+        if (stale) return stale;
+        throw primaryError;
+      }
+
+      try {
+        const poolsUrl = GECKO_API_BASE + '/networks/' + encodeURIComponent(networkId) +
+          '/tokens/' + encodeURIComponent(tokenAddress) + '/pools?page=1&include=base_token,quote_token,dex';
+        const poolPayload = await fetchJson(poolsUrl, 'GeckoTerminal token-pools lookup');
+        const target = normalizeAddress(tokenAddress, networkId);
+        const candidates = mapGeckoPools(poolPayload, 'Chart pool discovery')
+          .filter((token) => normalizeAddress(token.address, networkId) === target && token.poolAddress && token.poolAddress !== poolAddress)
+          .sort((a, b) => b.liquidity - a.liquidity);
+        if (!candidates.length) throw primaryError;
+        resolvedPoolAddress = candidates[0].poolAddress;
+        candles = await requestPoolCandles(resolvedPoolAddress);
+        usedFallbackPool = true;
+      } catch (fallbackError) {
+        const finalError = fallbackError?.status === 429 ? fallbackError : primaryError;
+        const stale = staleCachedResult(finalError.message || 'Candlestick history is temporarily unavailable.');
+        if (stale) return stale;
+        throw new Error(finalError?.message || 'Candlestick history is unavailable for this token.');
+      }
+    }
+
+    const fetchedAt = Date.now();
+    const result = {
+      ok: true, networkId, requestedPoolAddress: poolAddress, resolvedPoolAddress,
+      tokenAddress, interval, provider: 'GeckoTerminal', usedFallbackPool,
+      candles, fetchedAt, fetchedAtIso: new Date(fetchedAt).toISOString(), cached: false, stale: false
+    };
+    ohlcvCache.set(cacheKey, { fetchedAt, result });
+    return result;
+  })();
+
+  ohlcvInflight.set(cacheKey, request);
+  try {
+    return await request;
+  } finally {
+    if (ohlcvInflight.get(cacheKey) === request) ohlcvInflight.delete(cacheKey);
   }
-
-  const fetchedAt = Date.now();
-  const result = {
-    ok: true, networkId, requestedPoolAddress: poolAddress, resolvedPoolAddress,
-    tokenAddress, interval, provider: 'GeckoTerminal', usedFallbackPool,
-    candles, fetchedAt, fetchedAtIso: new Date(fetchedAt).toISOString(), cached: false
-  };
-  ohlcvCache.set(cacheKey, { fetchedAt, result });
-  return result;
 }
-
 async function fetchDexScreenerUniverse(now) {
   const discoveryEndpoints = [
     { url: `${DEXSCREENER_API_BASE}/token-profiles/latest/v1`, source: 'Latest token profile' },
