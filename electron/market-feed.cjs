@@ -324,6 +324,13 @@ function mapDexScreenerPair(pair, profile, now = Date.now()) {
 }
 
 async function fetchJson(url, provider = 'GeckoTerminal') {
+  if (provider.includes('GeckoTerminal') && Date.now() < geckoRateLimitedUntil) {
+    const waitMs = geckoRateLimitedUntil - Date.now();
+    const error = new Error(`${provider} is in its rate-limit cooldown. Retry in about ${Math.ceil(waitMs / 1_000)} seconds.`);
+    error.status = 429;
+    error.retryAfterMs = waitMs;
+    throw error;
+  }
   const response = await fetch(url, {
     method: 'GET',
     headers: {
