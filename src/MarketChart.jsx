@@ -110,6 +110,7 @@ export default function MarketChart({ token }) {
   useEffect(() => {
     let active = true;
     let inFlight = false;
+    setChart({ status: 'loading', candles: [], message: 'Loading market candles…', updatedAt: null, cached: false });
     const load = async (silent = false) => {
       if (inFlight) return;
       if (!token?.poolAddress || !token?.networkId || !token?.address) {
