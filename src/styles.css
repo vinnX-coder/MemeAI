@@ -567,3 +567,7 @@ h1, h2, h3, p { margin-top: 0; }
   .market-chart-legend .chart-provider-note { width: 100%; margin-left: 0; }
   .ohlcv-chart { height: 245px; }
 }
+
+
+/* v0.2.4 — keep candlesticks inside the scanner, immediately above the token list. */
+.scanner-main-panel > .market-chart-panel { margin: 0 0 15px; padding: 14px 14px 10px; }
