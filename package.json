@@ -1,6 +1,6 @@
 {
   "name": "memeai-desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "MemeAI desktop prototype with cross-chain DEX discovery, adaptive paper trading and optional OpenAI brain",
   "main": "electron/main.cjs",
@@ -10,7 +10,7 @@
     "dist": "npm run build && electron-builder --win nsis --config electron-builder.config.cjs --publish never",
     "release:github": "npm run build && electron-builder --win nsis --config electron-builder.config.cjs --publish always",
     "test:market": "node --test tests/market-feed.test.cjs",
-    "test": "npm run test:market && node --test tests/trading-strategy.test.mjs tests/ai-brain.test.cjs"
+    "test": "npm run test:market && node --test tests/trading-strategy.test.mjs tests/ai-brain.test.cjs tests/chart-feed.test.cjs"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",
