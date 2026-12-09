@@ -2,7 +2,7 @@ const { app, BrowserWindow, shell, ipcMain, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { autoUpdater } = require('electron-updater');
-const { fetchPumpSwapMarkets } = require('./market-feed.cjs');
+const { fetchPumpSwapMarkets, fetchTokenCandles } = require('./market-feed.cjs');
 const { createAiBrain } = require('./ai-brain.cjs');
 
 let aiBrain;
@@ -144,6 +144,28 @@ ipcMain.handle('memeai:get-app-info', () => ({
   ai: aiBrain?.getStatus?.() || { connected: false, provider: 'OpenAI', model: 'gpt-6.2-sol', secureStorageAvailable: safeStorage.isEncryptionAvailable() }
 }));
 
+ipcMain.handle('memeai:fetch-token-candles', async (_event, args = {}) => {
+  try {
+    const safeArgs = {
+      networkId: String(args?.networkId || '').slice(0, 40),
+      poolAddress: String(args?.poolAddress || '').slice(0, 150),
+      tokenAddress: String(args?.tokenAddress || '').slice(0, 150),
+      timeframe: String(args?.timeframe || '')
+    };
+
+    if (!['5m', '15m', '1h', '4h', '1D'].includes(safeArgs.timeframe)) {
+      throw new Error('Unsupported chart timeframe.');
+    }
+
+    return await fetchTokenCandles(safeArgs);
+  } catch (error) {
+    console.error('MemeAI candle data request failed:', error);
+    return {
+      ok: false,
+      message: error.message || 'Could not load token candle data.'
+    };
+  }
+});
 ipcMain.handle('memeai:get-update-status', () => lastUpdateStatus);
 
 ipcMain.handle('memeai:open-update-releases', async () => {

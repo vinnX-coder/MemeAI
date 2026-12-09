@@ -336,6 +336,80 @@ async function fetchJson(url, provider = 'GeckoTerminal') {
   return response.json();
 }
 
+
+const CANDLE_TIMEFRAMES = {
+  '5m': { timeframe: 'minute', aggregate: 5 },
+  '15m': { timeframe: 'minute', aggregate: 15 },
+  '1h': { timeframe: 'hour', aggregate: 1 },
+  '4h': { timeframe: 'hour', aggregate: 4 },
+  '1D': { timeframe: 'day', aggregate: 1 }
+};
+
+async function fetchTokenCandles({ networkId, poolAddress, tokenAddress, timeframe }) {
+  const network = canonicalNetworkId(networkId);
+  const interval = CANDLE_TIMEFRAMES[timeframe];
+
+  if (!NETWORK_NAMES[network]) {
+    throw new Error('Unsupported blockchain network.');
+  }
+
+  if (!interval) {
+    throw new Error('Unsupported chart timeframe.');
+  }
+
+  if (!poolAddress || String(poolAddress).length > 150) {
+    throw new Error('Invalid liquidity pool address.');
+  }
+
+  if (!tokenAddress || String(tokenAddress).length > 150) {
+    throw new Error('Invalid token address.');
+  }
+
+  const params = new URLSearchParams({
+    aggregate: String(interval.aggregate),
+    limit: '200',
+    currency: 'usd',
+    token: String(tokenAddress)
+  });
+
+  const url = `${GECKO_API_BASE}/networks/${encodeURIComponent(network)}/pools/${encodeURIComponent(poolAddress)}/ohlcv/${interval.timeframe}?${params}`;
+
+  const payload = await fetchJson(url);
+  const rows = payload?.data?.attributes?.ohlcv_list;
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('No historical candle data is available for this token.');
+  }
+
+  const candles = rows
+    .filter((row) =>
+      Array.isArray(row) &&
+      row.length >= 6 &&
+      row.slice(0, 6).every((value) => Number.isFinite(Number(value)))
+    )
+    .map((row) => ({
+      time: Number(row[0]),
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5])
+    }))
+    .sort((a, b) => a.time - b.time);
+
+  if (candles.length === 0) {
+    throw new Error('GeckoTerminal returned invalid candle data.');
+  }
+
+  return {
+    ok: true,
+    candles,
+    fetchedAt: Date.now(),
+    timeframe,
+    networkId: network
+  };
+}
+
 async function fetchDexScreenerUniverse(now) {
   const discoveryEndpoints = [
     { url: `${DEXSCREENER_API_BASE}/token-profiles/latest/v1`, source: 'Latest token profile' },
@@ -550,6 +624,7 @@ const fetchPumpSwapMarkets = fetchMemeMarkets;
 module.exports = {
   fetchMemeMarkets,
   fetchPumpSwapMarkets,
+  fetchTokenCandles,
   mapGeckoPools,
   mapPumpSwapPools: (payload, now) => mapGeckoPools(payload, 'GeckoTerminal test fixture', now),
   filterPumpSwapNewPools,

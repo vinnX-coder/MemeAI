@@ -13,10 +13,11 @@
     "test": "npm run test:market && node --test tests/trading-strategy.test.mjs tests/ai-brain.test.cjs"
   },
   "dependencies": {
+    "electron-updater": "^6.6.2",
+    "lightweight-charts": "^5.0.8",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "electron-updater": "^6.6.2"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",

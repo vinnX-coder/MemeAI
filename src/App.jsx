@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import MarketChart from './MarketChart.jsx';
 import { answerFromKnowledge, KNOWLEDGE_REVIEWED_ON, knowledgeSources } from './cryptoKnowledge.js';
 import { RISK_PROFILES, scoreMarket, calculatePositionSize, evaluatePositionExit, evaluateAiSellGate } from './tradingStrategy.mjs';
 import {
@@ -668,6 +669,7 @@ function ScannerPage({ tokens, marketState, isRefreshing, onRefresh, selectedTok
           <div className="detail-token"><TokenAvatar token={selected} size="large"/><div><h2>{selected.name}</h2><span>{selected.symbol} · {selected.chainName || selected.networkId} · {selected.source || 'DEX'} · {selected.memeLabel || 'Unclassified'}</span></div></div>
           <div className="detail-price">{money(selected.price, selected.price < .000001 ? 10 : selected.price < .0001 ? 8 : selected.price < .001 ? 6 : 4)}<span className={selected.change >= 0 ? 'positive-text' : 'negative-text'}>{signed(selected.change)} <small>24h</small></span></div>
           <div className="detail-metrics"><div><span>24H VOLUME</span><b>{compact(selected.volume)}</b></div><div><span>LIQUIDITY</span><b>{compact(selected.liquidity)}</b></div><div><span>24H TRANSACTIONS</span><b>{Number(selected.txns24h || 0).toLocaleString('en-US')}</b></div><div><span>MARKET SIGNAL</span><Pill tone={selected.signal === 'Active market' ? 'green' : selected.signal === 'Limited activity' ? 'yellow' : 'red'}>{selected.signal}</Pill></div></div>
+          <MarketChart token={selected} />
           <div className="token-address"><span>TOKEN ADDRESS</span><code>{selected.address}</code><button className="text-button" onClick={() => { navigator.clipboard?.writeText(selected.address); notify('Mint address copied.'); }}>Copy</button></div>
           <div className="risk-note"><ShieldAlert size={16}/><span><b>Market-data limitation.</b> This is not a contract, holder-distribution, freeze/mint-authority or developer-wallet audit. Liquidity and volume can change quickly.</span></div>
           <div className="detail-actions"><a className="button-secondary" href={selected.tokenUrl} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Token page</a>{selected.poolUrl && <a className="button-secondary" href={selected.poolUrl} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Pool chart</a>}</div>

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('memeaiDesktop', {
   isDesktop: true,
   getAppInfo: () => ipcRenderer.invoke('memeai:get-app-info'),
   fetchMarketTokens: (heldPositions) => ipcRenderer.invoke('memeai:fetch-market-tokens', heldPositions),
+fetchTokenCandles: (args) => ipcRenderer.invoke('memeai:fetch-token-candles', args),
   getAiStatus: () => ipcRenderer.invoke('memeai:ai-status'),
   saveAiApiKey: (apiKey) => ipcRenderer.invoke('memeai:save-ai-key', apiKey),
   clearAiApiKey: () => ipcRenderer.invoke('memeai:clear-ai-key'),
